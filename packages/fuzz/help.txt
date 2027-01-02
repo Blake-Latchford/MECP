@@ -1,0 +1,59 @@
+Usage: mecp-fuzz [--decode <command>] [--encode <command>] [options]
+
+Checks an MECP decoder or encoder against @mecp/mecp of the same version,
+with generated messages. Use the version of the MECP release you implement.
+See the README for the adapter protocol.
+
+  --decode <command>  Start your decode adapter with this shell command.
+  --encode <command>  Start your encode adapter with this shell command.
+                      Give one or both.
+  --through <name>    The last convention your code reads, in §6.1 rule 5
+                      order: appDesignator, gps, timestamp, language,
+                      callsign, reference, pax, duration. Default: duration,
+                      which is all of them.
+  --runs <n>          Random cases per adapter. Default: 1000.
+  --time <seconds>    Instead of --runs: run for this long per adapter,
+                      choosing cases by what they reach in the reference's
+                      code. Not repeatable from a seed.
+  --seed <n>          Seed for --runs, which then repeats exactly.
+                      Default: random, and printed. Not with --time.
+  --help              Show this text.
+
+--through is for code that reads only the first conventions in rule 5
+order:
+  Decode  Conventions up to and including the named one are compared;
+          later ones are expected to stay in the freetext. With
+          --through pax, a duration stays in the freetext. A later
+          convention the adapter reports is ignored. GPS is compared
+          after rounding to 6 decimals, half away from zero, as §6.6
+          writes it.
+  Encode  Requests carry conventions up to and including the named one.
+          A later one is written at the start of the freetext as its
+          token (45min), for your encoder and the reference alike.
+
+Each adapter stops at its first disagreement and prints it, shrunk to the
+smallest input that still disagrees; the other adapter still runs. For
+example (JSON shortened):
+
+  decode: disagreement found at case 312 of 1000, seed 1844, then shrunk
+    input      "MECP/0/A03 #0,4pax"
+    reference  {"message":{...,"freetext":""},
+                "conventions":{"reference":"0","pax":4}}
+    yours      {"message":{...,"freetext":"4pax"},
+                "conventions":{"reference":"0"}}
+    differs    pax, freetext
+    rerun      mecp-fuzz --decode "./build/adapter decode" --runs 1000
+               --seed 1844
+
+An encode disagreement shows the request instead of the input. The rerun
+line repeats every option given. A --time run has no rerun line: the
+printed input is the reproduction. To pin a disagreement, add the input to
+your own tests with the reference's answer, or propose it for
+freetext/tests.json if no vector covers it.
+
+When every case agrees, mecp-fuzz prints how many cases each adapter
+answered, and for encode how many it sent again with an unsupported
+convention in the freetext.
+
+Exit status: 0 if every case agrees, 1 on a disagreement, 2 on a usage or
+adapter error.

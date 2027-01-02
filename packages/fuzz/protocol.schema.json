@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mecp-fuzz adapter protocol",
+  "description": "One JSON value per line, ending in \\n. mecp-fuzz writes requests to the adapter's stdin as ASCII, with every other character escaped as \\uXXXX; the adapter writes one reply per request, in order, to stdout. Values take the forms @mecp/mecp decode() gives them (see README.md). This schema checks structure only: a value of the right type but the wrong content is a disagreement, not a protocol error.",
+  "$defs": {
+    "message": {
+      "type": "object",
+      "properties": {
+        "severity": { "type": "integer" },
+        "codes": { "type": "array", "items": { "type": "string" }, "description": "In message order, not sorted." },
+        "freetext": {
+          "type": "string",
+          "description": "Claimed tokens removed (boundaries stay), each whitespace run as one space, trimmed (§6.6 rule 3)."
+        }
+      },
+      "required": ["severity", "codes", "freetext"],
+      "additionalProperties": false
+    },
+    "conventions": {
+      "type": "object",
+      "description": "The values §6.1 reads from the freetext. In a decode reply, a convention that is absent or null did not decode. Encode requests leave out a convention rather than sending null.",
+      "properties": {
+        "appDesignator": { "type": ["string", "null"] },
+        "gps": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": { "lat": { "type": "number" }, "lon": { "type": "number" } },
+              "required": ["lat", "lon"],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "timestamp": { "type": ["string", "null"], "description": "HH:MM" },
+        "language": { "type": ["string", "null"], "description": "Lowercase, - between subtags, no @." },
+        "callsign": { "type": ["string", "null"], "description": "Uppercase, no ~." },
+        "reference": { "type": ["string", "null"], "description": "Lowercase, no #, each run of _ and - as one -." },
+        "pax": {
+          "type": ["number", "null"],
+          "description": "An integer in a decode reply. Encode requests may carry other numbers, which the reference refuses."
+        },
+        "duration": {
+          "type": ["number", "null"],
+          "description": "Minutes. An integer in a decode reply. Encode requests may carry other numbers, which the reference refuses."
+        }
+      },
+      "additionalProperties": false
+    },
+    "decodeRequest": {
+      "type": "object",
+      "properties": { "input": { "type": "string" } },
+      "required": ["input"],
+      "additionalProperties": false
+    },
+    "decodeReply": {
+      "description": "null when the input is not an MECP message.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "properties": { "message": { "$ref": "#/$defs/message" }, "conventions": { "$ref": "#/$defs/conventions" } },
+          "required": ["message", "conventions"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "encodeRequest": {
+      "type": "object",
+      "properties": { "message": { "$ref": "#/$defs/message" }, "conventions": { "$ref": "#/$defs/conventions" } },
+      "required": ["message", "conventions"],
+      "additionalProperties": false
+    },
+    "encodeReply": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "text": { "type": ["string", "null"], "description": "The message to send, or null when the encoder refuses." }
+          },
+          "required": ["text"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "unsupported": {
+              "type": "array",
+              "items": { "enum": ["appDesignator", "gps", "timestamp", "language", "callsign", "reference", "pax", "duration"] },
+              "minItems": 1,
+              "uniqueItems": true,
+              "description": "The conventions in the request whose values the encoder's API can't take. mecp-fuzz sends the case again with those values in the freetext."
+            }
+          },
+          "required": ["unsupported"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
